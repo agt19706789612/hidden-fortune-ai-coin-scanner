@@ -18,6 +18,35 @@
       font-size: clamp(1.5rem, 5vw, 2.5rem);
     }
 
+    .scan-button {
+      min-height: 44px;
+      padding: 0.75rem 1.5rem;
+      border: 1px solid gold;
+      border-radius: 0.5rem;
+      background: gold;
+      color: #101820;
+      font: inherit;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    .scan-button:focus-visible {
+      outline: 2px solid white;
+      outline-offset: 4px;
+    }
+
+    .scan-preview {
+      display: block;
+      max-width: min(100%, 320px);
+      max-height: 320px;
+      margin: 1rem auto 0;
+      object-fit: contain;
+    }
+
+    .scan-preview[hidden] {
+      display: none;
+    }
+
     .homepage-artwork {
       display: block;
       width: min(100%, 480px);
@@ -30,8 +59,45 @@
   <main>
     <h1>Hidden Fortune AI Coin Scanner</h1>
     <p>Coin identification, value estimates, and collection tracking.</p>
+    <button type="button" class="scan-button" id="scan-button">Scan a Coin</button>
+    <input type="file" id="coin-photo" accept="image/*" hidden>
+    <p id="scan-status" role="status">Take or choose a coin photo to preview it. Identification is coming later.</p>
+    <img class="scan-preview" id="coin-preview" alt="Your selected coin photo" hidden>
     <img class="homepage-artwork" src="./hidden-fortune.webp" width="941" height="1672"
          alt="Crowned gold coin, coin stacks, and a magnifying glass on dark blue fabric">
   </main>
+  <script>
+    const scanButton = document.getElementById('scan-button');
+    const coinPhoto = document.getElementById('coin-photo');
+    const preview = document.getElementById('coin-preview');
+    const status = document.getElementById('scan-status');
+    let previewUrl;
+
+    scanButton.addEventListener('click', () => {
+      coinPhoto.value = '';
+      coinPhoto.click();
+    });
+
+    coinPhoto.addEventListener('change', () => {
+      const file = coinPhoto.files[0];
+      if (!file) return;
+
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      preview.hidden = true;
+      status.textContent = 'Opening your coin photo…';
+      previewUrl = URL.createObjectURL(file);
+      preview.src = previewUrl;
+    });
+
+    preview.addEventListener('load', () => {
+      preview.hidden = false;
+      status.textContent = 'Photo ready to preview. Identification is coming later.';
+    });
+
+    preview.addEventListener('error', () => {
+      preview.hidden = true;
+      status.textContent = 'This photo could not be opened. Try a JPEG or PNG.';
+    });
+  </script>
 </body>
 </html>
