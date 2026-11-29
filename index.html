@@ -35,6 +35,24 @@
       outline-offset: 4px;
     }
 
+    .analysis-options {
+      max-width: 32rem;
+      margin: 1.25rem auto;
+    }
+
+    .analysis-options a {
+      color: gold;
+    }
+
+    .analysis-options textarea {
+      box-sizing: border-box;
+      display: block;
+      width: 100%;
+      margin: 0.5rem 0 0.75rem;
+      padding: 0.5rem;
+      font: inherit;
+    }
+
     .scan-preview {
       display: block;
       max-width: min(100%, 320px);
@@ -61,8 +79,17 @@
     <p>Coin identification, value estimates, and collection tracking.</p>
     <button type="button" class="scan-button" id="scan-button">Scan a Coin</button>
     <input type="file" id="coin-photo" accept="image/*" hidden>
-    <p id="scan-status" role="status">Take or choose a coin photo to preview it. Identification is coming later.</p>
+    <p id="scan-status" role="status">Take or choose a coin photo to get started.</p>
     <img class="scan-preview" id="coin-preview" alt="Your selected coin photo" hidden>
+    <section class="analysis-options" id="analysis-options" hidden aria-labelledby="analysis-heading">
+      <h2 id="analysis-heading">Identify and Value Your Coin</h2>
+      <p>Copy the request, open ChatGPT, and attach your coin photos there. Include both sides if you can.</p>
+      <label for="analysis-request">Coin analysis request</label>
+      <textarea id="analysis-request" rows="4" readonly>Identify the coin in my photos. Report the country, denomination, year, mint mark, and likely type or variety. Say which details are legible and how confident you are. Ask for clearer front and back photos if needed. If there is enough evidence, estimate a resale range in USD using recent comparable sold listings and link to the sources. Distinguish sale prices from asking prices. If you cannot verify sales or condition, explain what is missing and avoid guessing a value.</textarea>
+      <button type="button" class="scan-button" id="copy-request">Copy Request</button>
+      <p id="copy-status" role="status"></p>
+      <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT</a>
+    </section>
     <img class="homepage-artwork" src="./hidden-fortune.webp" width="941" height="1672"
          alt="Crowned gold coin, coin stacks, and a magnifying glass on dark blue fabric">
   </main>
@@ -71,7 +98,21 @@
     const coinPhoto = document.getElementById('coin-photo');
     const preview = document.getElementById('coin-preview');
     const status = document.getElementById('scan-status');
+    const analysisOptions = document.getElementById('analysis-options');
+    const analysisRequest = document.getElementById('analysis-request');
+    const copyStatus = document.getElementById('copy-status');
     let previewUrl;
+
+    document.getElementById('copy-request').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(analysisRequest.value);
+        copyStatus.textContent = 'Request copied. Paste it into ChatGPT with your photos.';
+      } catch {
+        analysisRequest.focus();
+        analysisRequest.select();
+        copyStatus.textContent = 'Copy the selected request, then paste it into ChatGPT.';
+      }
+    });
 
     scanButton.addEventListener('click', () => {
       coinPhoto.value = '';
@@ -84,6 +125,8 @@
 
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       preview.hidden = true;
+      analysisOptions.hidden = true;
+      copyStatus.textContent = '';
       status.textContent = 'Opening your coin photo…';
       previewUrl = URL.createObjectURL(file);
       preview.src = previewUrl;
@@ -91,11 +134,13 @@
 
     preview.addEventListener('load', () => {
       preview.hidden = false;
-      status.textContent = 'Photo ready to preview. Identification is coming later.';
+      analysisOptions.hidden = false;
+      status.textContent = 'Your coin photo is ready.';
     });
 
     preview.addEventListener('error', () => {
       preview.hidden = true;
+      analysisOptions.hidden = true;
       status.textContent = 'This photo could not be opened. Try a JPEG or PNG.';
     });
   </script>
