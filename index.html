@@ -145,4 +145,137 @@
     });
   </script>
 </body>
+  <template id="tally-template">
+    <section class="analysis-options" aria-labelledby="tally-heading">
+      <h2 id="tally-heading">Collection Tally</h2>
+      <p id="tally-summary" aria-live="polite"></p>
+      <p>Your collection is saved in this browser. Leave the estimate blank if it is pending.</p>
+      <form id="tally-form">
+        <p><label>Coin or collectible <input id="tally-name" required maxlength="200"></label></p>
+        <p><label>Estimated value (USD) <input id="tally-value" type="number" inputmode="decimal" min="0" max="100000000" step="0.01"></label></p>
+        <button class="scan-button" id="tally-save">Add Piece</button>
+        <button type="button" class="scan-button" id="tally-cancel" hidden>Cancel</button>
+      </form>
+      <p id="tally-status" role="status"></p>
+      <details><summary>View collection</summary><ul id="tally-list"></ul></details>
+    </section>
+  </template>
+  <script>
+    (() => {
+      const get = id => document.getElementById(id);
+      document.querySelector('.homepage-artwork').before(get('tally-template').content.cloneNode(true));
+      const key = 'hidden-fortune-inventory';
+      const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+      const form = get('tally-form');
+      const name = get('tally-name');
+      const value = get('tally-value');
+      const feedback = get('tally-status');
+      let coins = [];
+      let editing = null;
+      let saved;
+
+      function parse(json) {
+        const rows = JSON.parse(json);
+        if (!Array.isArray(rows) || !rows.every(row => Array.isArray(row) &&
+            typeof row[0] === 'string' && row[0].trim() && row[0].length <= 200 &&
+            (row[1] === null || (Number.isSafeInteger(row[1]) && row[1] >= 0 && row[1] <= 10000000000)))) {
+          throw new Error('Invalid inventory');
+        }
+        return rows;
+      }
+
+      function reset() {
+        form.reset();
+        editing = null;
+        get('tally-save').textContent = 'Add Piece';
+        get('tally-cancel').hidden = true;
+      }
+
+      function save(next) {
+        try {
+          if (localStorage.getItem(key) !== saved) {
+            feedback.textContent = 'Your inventory changed in another tab. Reload this page before saving.';
+            return false;
+          }
+          const json = JSON.stringify(next);
+          localStorage.setItem(key, json);
+          saved = json;
+          coins = next;
+          feedback.textContent = 'Collection saved.';
+          return true;
+        } catch {
+          feedback.textContent = 'This browser could not save your collection.';
+          return false;
+        }
+      }
+
+      function render() {
+        const pending = coins.filter(coin => coin[1] === null).length;
+        const cents = coins.reduce((sum, coin) => sum + (coin[1] ?? 0), 0);
+        get('tally-summary').textContent = coins.length + ' pieces · ' + money.format(cents / 100) +
+          ' estimated subtotal · ' + pending + ' pending valuation';
+        const list = get('tally-list');
+        list.replaceChildren();
+        coins.forEach(([title, amount], index) => {
+          const row = document.createElement('li');
+          row.textContent = title + ' · ' + (amount === null ? 'Value pending' : money.format(amount / 100)) + ' ';
+          const edit = document.createElement('button');
+          edit.textContent = 'Edit';
+          edit.setAttribute('aria-label', 'Edit ' + title);
+          edit.onclick = () => {
+            editing = index;
+            name.value = title;
+            value.value = amount === null ? '' : (amount / 100).toFixed(2);
+            get('tally-save').textContent = 'Save Changes';
+            get('tally-cancel').hidden = false;
+            name.focus();
+          };
+          const remove = document.createElement('button');
+          remove.textContent = 'Remove';
+          remove.setAttribute('aria-label', 'Remove ' + title);
+          remove.onclick = () => {
+            if (confirm('Remove ' + title + '?') && save(coins.filter((_, position) => position !== index))) {
+              reset();
+              render();
+              name.focus();
+            }
+          };
+          row.append(edit, remove);
+          list.append(row);
+        });
+      }
+
+      try {
+        saved = localStorage.getItem(key);
+        if (saved !== null) coins = parse(saved);
+        if (location.hash.startsWith('#collection=')) {
+          const imported = parse(decodeURIComponent(location.hash.slice(12)));
+          if (saved === null) save(imported);
+          else feedback.textContent = 'This browser already has a saved inventory.';
+          if (saved !== null) history.replaceState(null, '', location.pathname + location.search);
+        }
+      } catch {
+        feedback.textContent = 'Could not load the collection.';
+      }
+
+      get('tally-cancel').onclick = reset;
+      form.onsubmit = event => {
+        event.preventDefault();
+        const title = name.value.trim();
+        if (!title) {
+          feedback.textContent = 'Enter a coin or collectible name.';
+          name.focus();
+          return;
+        }
+        const next = [...coins];
+        next[editing ?? next.length] = [title, value.value === '' ? null : Math.round(value.valueAsNumber * 100)];
+        if (save(next)) {
+          reset();
+          render();
+          name.focus();
+        }
+      };
+      render();
+    })();
+  </script>
 </html>
