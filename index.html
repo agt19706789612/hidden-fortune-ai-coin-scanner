@@ -65,6 +65,46 @@
       display: none;
     }
 
+
+    .coin-scanner {
+      max-width: 40rem;
+      margin: 1.5rem auto;
+    }
+
+    .coin-photo-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.75rem;
+      margin: 1rem 0;
+    }
+
+    .coin-side {
+      min-width: 0;
+      padding: 0.85rem;
+      border: 1px solid #b99a45;
+      border-radius: 12px;
+      background: #18242e;
+    }
+
+    .coin-side h3 { margin: 0 0 0.5rem; }
+    .coin-side p { overflow-wrap: anywhere; }
+    .coin-side button { width: 100%; margin: 0.25rem 0; }
+    .coin-side .secondary, .coin-scanner .secondary {
+      background: transparent;
+      color: gold;
+    }
+
+    .scan-button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .coin-scanner [hidden] { display: none !important; }
+
+    @media (max-width: 500px) {
+      .coin-photo-grid { grid-template-columns: 1fr; }
+    }
+
     .homepage-artwork {
       display: block;
       width: min(100%, 480px);
@@ -77,15 +117,41 @@
   <main>
     <h1>Hidden Fortune AI Coin Scanner</h1>
     <p>Coin identification, value estimates, and collection tracking.</p>
-    <button type="button" class="scan-button" id="scan-button">Scan a Coin</button>
-    <input type="file" id="coin-photo" accept="image/*" hidden>
-    <p id="scan-status" role="status">Take or choose a coin photo to get started.</p>
-    <img class="scan-preview" id="coin-preview" alt="Your selected coin photo" hidden>
+    <section class="coin-scanner" aria-labelledby="scanner-heading">
+      <h2 id="scanner-heading">Scan a Coin</h2>
+      <p>Take or choose clear photos of the same coin: front (obverse) and back (reverse).</p>
+      <div class="coin-photo-grid">
+        <section class="coin-side" aria-labelledby="front-heading">
+          <h3 id="front-heading">Front of coin</h3>
+          <img class="scan-preview" id="front-preview" alt="Selected front coin photo" hidden>
+          <p id="front-status" role="status">No photo selected.</p>
+          <button type="button" class="scan-button" id="front-camera-button">Take Front Photo</button>
+          <input type="file" id="front-camera" accept="image/*" capture="environment" hidden>
+          <button type="button" class="scan-button secondary" id="front-choose-button">Choose Front Photo</button>
+          <input type="file" id="front-choose" accept="image/*" hidden>
+          <button type="button" class="scan-button secondary" id="front-clear" hidden>Remove Front Photo</button>
+        </section>
+        <section class="coin-side" aria-labelledby="back-heading">
+          <h3 id="back-heading">Back of coin</h3>
+          <img class="scan-preview" id="back-preview" alt="Selected back coin photo" hidden>
+          <p id="back-status" role="status">No photo selected.</p>
+          <button type="button" class="scan-button" id="back-camera-button">Take Back Photo</button>
+          <input type="file" id="back-camera" accept="image/*" capture="environment" hidden>
+          <button type="button" class="scan-button secondary" id="back-choose-button">Choose Back Photo</button>
+          <input type="file" id="back-choose" accept="image/*" hidden>
+          <button type="button" class="scan-button secondary" id="back-clear" hidden>Remove Back Photo</button>
+        </section>
+      </div>
+      <button type="button" class="scan-button" id="scan-button" disabled>Scan Coin</button>
+      <p id="scan-status" role="status">Add both photos to start.</p>
+      <button type="button" class="scan-button secondary" id="single-photo-button" hidden>Continue with One Photo</button>
+      <p>Photos stay in your browser until you choose to attach them to ChatGPT.</p>
+    </section>
     <section class="analysis-options" id="analysis-options" hidden aria-labelledby="analysis-heading">
       <h2 id="analysis-heading">Identify and Value Your Coin</h2>
-      <p>Copy the request, open ChatGPT, and attach your coin photos there. Include both sides if you can.</p>
+      <p id="analysis-instructions">Copy the request, open ChatGPT, and attach your coin photos there manually. Photos are not transferred automatically.</p>
       <label for="analysis-request">Coin analysis request</label>
-      <textarea id="analysis-request" rows="4" readonly>Identify the coin in my photos. Report the country, denomination, year, mint mark, and likely type or variety. Say which details are legible and how confident you are. Ask for clearer front and back photos if needed. If there is enough evidence, estimate a resale range in USD using recent comparable sold listings and link to the sources. Distinguish sale prices from asking prices. If you cannot verify sales or condition, explain what is missing and avoid guessing a value.</textarea>
+      <textarea id="analysis-request" rows="4" readonly>Identify the coin in my photos. Compare both sides when available to confirm that they show the same coin. Report the country, denomination, year, mint mark, and likely type or variety. Say which details are legible and how confident you are. Ask for clearer front and back photos if needed. If there is enough evidence, estimate a resale range in USD using recent comparable sold listings and link to the sources. Distinguish sale prices from asking prices. If you cannot verify sales or condition, explain what is missing and avoid guessing a value.</textarea>
       <button type="button" class="scan-button" id="copy-request">Copy Request</button>
       <p id="copy-status" role="status"></p>
       <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT</a>
@@ -101,57 +167,143 @@
          alt="Hidden Fortune AI Coin Scanner artwork with a crowned HF gold coin, red, white, and green jewels, and a magnifying glass">
   </main>
   <script>
-    const scanButton = document.getElementById('scan-button');
-    const coinPhoto = document.getElementById('coin-photo');
-    const preview = document.getElementById('coin-preview');
-    const status = document.getElementById('scan-status');
-    const analysisOptions = document.getElementById('analysis-options');
-    const analysisRequest = document.getElementById('analysis-request');
-    const copyStatus = document.getElementById('copy-status');
-    let previewUrl;
+    (() => {
+      const get = id => document.getElementById(id);
+      const scanButton = get('scan-button');
+      const singleButton = get('single-photo-button');
+      const status = get('scan-status');
+      const options = get('analysis-options');
+      const request = get('analysis-request');
+      const copyStatus = get('copy-status');
+      const sides = ['front', 'back'].map(name => ({
+        name,
+        preview: get(name + '-preview'),
+        status: get(name + '-status'),
+        clear: get(name + '-clear'),
+        url: null,
+        pendingUrl: null,
+        revision: 0,
+        loading: false
+      }));
 
-    document.getElementById('copy-request').addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(analysisRequest.value);
-        copyStatus.textContent = 'Request copied. Paste it into ChatGPT with your photos.';
-      } catch {
-        analysisRequest.focus();
-        analysisRequest.select();
-        copyStatus.textContent = 'Copy the selected request, then paste it into ChatGPT.';
+      function refresh() {
+        const loading = sides.some(side => side.loading);
+        const count = sides.filter(side => side.url).length;
+        scanButton.disabled = loading || count !== 2;
+        singleButton.hidden = loading || count !== 1;
+        status.textContent = loading ? 'Opening your photo…' :
+          count === 2 ? 'Both photos are ready. Tap Scan Coin.' :
+          count === 1 ? 'Add the other side for a better identification, or continue with one photo.' :
+          'Add both photos to start.';
+        sides.forEach(side => { side.clear.hidden = !side.url && !side.loading; });
       }
-    });
 
-    scanButton.addEventListener('click', () => {
-      coinPhoto.value = '';
-      coinPhoto.click();
-    });
+      function resetAnalysis() {
+        options.hidden = true;
+        copyStatus.textContent = '';
+      }
 
-    coinPhoto.addEventListener('change', () => {
-      const file = coinPhoto.files[0];
-      if (!file) return;
+      function releasePending(side) {
+        if (side.pendingUrl) URL.revokeObjectURL(side.pendingUrl);
+        side.pendingUrl = null;
+      }
 
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      preview.hidden = true;
-      analysisOptions.hidden = true;
-      copyStatus.textContent = '';
-      status.textContent = 'Opening your coin photo…';
-      previewUrl = URL.createObjectURL(file);
-      preview.src = previewUrl;
-    });
+      function selectPhoto(side, file) {
+        if (!file) return; // Closing the picker must not remove an existing photo.
+        const revision = ++side.revision;
+        releasePending(side);
+        resetAnalysis();
+        side.loading = true;
+        side.status.textContent = 'Opening photo…';
+        refresh();
 
-    preview.addEventListener('load', () => {
-      preview.hidden = false;
-      analysisOptions.hidden = false;
-      status.textContent = 'Your coin photo is ready.';
-    });
+        function fail() {
+          if (revision !== side.revision) return;
+          releasePending(side);
+          side.loading = false;
+          side.status.textContent = 'Could not open this photo. Try a JPEG or PNG.' +
+            (side.url ? ' Your previous photo is still selected.' : '');
+          refresh();
+        }
 
-    preview.addEventListener('error', () => {
-      preview.hidden = true;
-      analysisOptions.hidden = true;
-      status.textContent = 'This photo could not be opened. Try a JPEG or PNG.';
-    });
+        if (file.type && !file.type.startsWith('image/')) {
+          fail();
+          return;
+        }
+
+        try {
+          const url = URL.createObjectURL(file);
+          side.pendingUrl = url;
+          const image = new Image();
+          image.onload = () => {
+            if (revision !== side.revision) return;
+            if (side.url) URL.revokeObjectURL(side.url);
+            side.url = url;
+            side.pendingUrl = null;
+            side.preview.src = url;
+            side.preview.hidden = false;
+            side.loading = false;
+            side.status.textContent = 'Photo ready.';
+            refresh();
+          };
+          image.onerror = fail;
+          image.src = url;
+        } catch {
+          fail();
+        }
+      }
+
+      sides.forEach(side => {
+        ['camera', 'choose'].forEach(mode => {
+          const input = get(side.name + '-' + mode);
+          get(side.name + '-' + mode + '-button').addEventListener('click', () => {
+            input.value = '';
+            input.click();
+          });
+          input.addEventListener('change', () => selectPhoto(side, input.files[0]));
+        });
+        side.clear.addEventListener('click', () => {
+          side.revision++;
+          releasePending(side);
+          if (side.url) URL.revokeObjectURL(side.url);
+          side.url = null;
+          side.loading = false;
+          side.preview.removeAttribute('src');
+          side.preview.hidden = true;
+          side.status.textContent = 'No photo selected.';
+          resetAnalysis();
+          refresh();
+        });
+      });
+
+      function showAnalysis() {
+        const count = sides.filter(side => side.url).length;
+        if (sides.some(side => side.loading) || !count) return;
+        get('analysis-instructions').textContent = count === 2
+          ? 'Both photos are ready. Copy the request, open ChatGPT, and manually attach the front and back photos. This website does not identify coins automatically or transfer photos.'
+          : 'One photo is ready. Copy the request, open ChatGPT, and manually attach your photo. A second side may be needed. This website does not identify coins automatically or transfer photos.';
+        options.hidden = false;
+        status.textContent = 'Analysis request ready. Continue in ChatGPT.';
+        get('analysis-heading').focus();
+      }
+
+      scanButton.addEventListener('click', showAnalysis);
+      singleButton.addEventListener('click', showAnalysis);
+      get('analysis-heading').setAttribute('tabindex', '-1');
+
+      get('copy-request').addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(request.value);
+          copyStatus.textContent = 'Request copied. Paste it into ChatGPT with your photos.';
+        } catch {
+          request.focus();
+          request.select();
+          copyStatus.textContent = 'Copy the selected request, then paste it into ChatGPT.';
+        }
+      });
+      refresh();
+    })();
   </script>
-</body>
   <template id="tally-template">
     <section class="analysis-options" aria-labelledby="tally-heading">
       <h2 id="tally-heading">Collection Tally</h2>
@@ -285,4 +437,5 @@
       render();
     })();
   </script>
+</body>
 </html>
