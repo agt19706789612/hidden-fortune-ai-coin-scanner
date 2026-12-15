@@ -106,8 +106,11 @@
     }
 
     #collection { max-width: 40rem; margin: 1.5rem auto; padding: 1rem; background: #18242e; border: 1px solid #b99a45; border-radius: 12px; scroll-margin-top: 1rem; }
-    #collection input:not([type=file]) { box-sizing: border-box; width: 100%; padding: .65rem; font-size: 16px; border-radius: 6px; }
+    #collection input:not([type=file]):not([type=checkbox]), #collection textarea { box-sizing: border-box; width: 100%; padding: .65rem; font-size: 16px; border-radius: 6px; }
     #collection form { text-align: left; }
+    #collection textarea { min-height: 7rem; background: #101820; color: #fff; border: 1px solid #b99a45; }
+    #collection input[type=checkbox] { width: 20px; height: 20px; vertical-align: middle; }
+    #tally-list-panel { scroll-margin-top: 1rem; }
     #collection button { margin: .25rem; }
     #collection ul { list-style: none; padding: 0; text-align: left; }
     #collection li { border-top: 1px solid #b99a45; padding: .8rem 0; overflow-wrap: anywhere; }
@@ -176,18 +179,25 @@
       <p>30 likely unique coins &middot; 19 valued &middot; 11 pending valuation</p>
       <p>Collection checkpoint: December 8, 2026. Six possible duplicates remain under review. Value is a provisional estimate, not an appraisal.</p>
       <p style="font-size:.9rem;">This historical total is not added to your editable inventory. Restore your private collection backup below to view individual records. Do not add the two totals together.</p>
+      <a href="#collection" class="scan-button" id="restore-checkpoint" style="display:inline-block;text-decoration:none;">Restore My Collection</a>
     </section>
   <section id="collection" aria-labelledby="tally-heading">
       <h2 id="tally-heading">My Collection Inventory</h2>
       <p id="tally-summary" aria-live="polite">Loading collection…</p>
-      <p>Saved privately in this browser. Export a backup before changing devices or clearing browser data.</p>
-      <button type="button" class="scan-button" id="view-collection" aria-controls="tally-list-panel" aria-expanded="true">View collection</button>
-      <div id="tally-list-panel">
-        <p id="tally-empty">No saved coins on this device yet. Import your collection backup or add a coin below.</p>
+      <p>Saved privately in this browser, on this website address. It stays after ordinary reloads, but does not sync across phones, browsers or website addresses. Download a backup before switching devices or clearing browser data.</p>
+      <button type="button" class="scan-button" id="view-collection" aria-controls="tally-list-panel" aria-expanded="true">View Collection</button>
+      <div id="tally-list-panel" tabindex="-1">
+        <p id="tally-empty">No coins are saved in this browser yet. To recover the 30 historical records, import your private recovered inventory JSON from ChatGPT, or add a coin below.</p>
         <ul id="tally-list"></ul>
       </div>
       <button type="button" class="scan-button secondary" id="export-inventory">Download Backup</button>
       <button type="button" class="scan-button secondary" id="import-inventory">Import Backup</button>
+      <button type="button" class="scan-button secondary" id="paste-inventory" aria-controls="paste-panel" aria-expanded="false">Paste Backup</button>
+      <div id="paste-panel" hidden>
+        <p><label for="backup-text">Paste your inventory JSON backup here:</label></p>
+        <textarea id="backup-text" rows="5" autocapitalize="off" spellcheck="false"></textarea>
+        <button type="button" class="scan-button" id="review-paste">Review Pasted Backup</button>
+      </div>
       <input type="file" id="import-file" accept=".json,application/json" hidden>
       <p id="import-summary" role="status"></p>
       <div id="import-review" hidden>
@@ -404,7 +414,9 @@
         get('tally-empty').hidden = !writable || coins.length !== 0;
         get('tally-save').disabled = !writable;
         get('import-inventory').disabled = !writable;
-        get('export-inventory').disabled = !writable && saved === null;
+        get('export-inventory').disabled = writable ? coins.length === 0 : saved === null;
+        get('paste-inventory').disabled = !writable;
+        get('restore-checkpoint').setAttribute('aria-disabled', String(!writable));
         const list = get('tally-list'); list.replaceChildren();
         coins.forEach((coin,index) => {
           const [title,amount,meta] = coin;
@@ -434,6 +446,10 @@
       }
 
       function exportBackup() {
+        if (writable && !coins.length) {
+          feedback.textContent='Nothing to export yet. Restore your backup or add a coin first.';
+          return;
+        }
         const raw = !writable && saved !== null ? saved : JSON.stringify(coins,null,2);
         if (raw === null) return;
         const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));
@@ -458,6 +474,7 @@
           if (id && (ids.has(id) || proposedIds.has(id))) { skipped++; return; }
           if (id) proposedIds.add(id);
           const match=titles.has(normalize(row[0]));
+          titles.add(normalize(row[0]));
           const item=document.createElement('li'), label=document.createElement('label'), box=document.createElement('input');
           box.type='checkbox'; box.checked=!match;
           label.append(box,document.createTextNode(' '+format(row)+(match?' (matching name already saved; select only if this is a separate piece)':'')));
@@ -466,27 +483,62 @@
         });
         importStatus.textContent=rows.length+' records found. '+skipped+' matching record IDs skipped. Review entries before adding; current coins will not be replaced.';
         get('import-review').hidden=pendingImport.length===0;
+        if (!rows.length) importStatus.textContent='This backup is empty (0 records). Choose your recovered inventory file instead. No data was changed.';
         get('import-summary').scrollIntoView({block:'nearest'});
       }
       get('import-inventory').onclick=()=>get('import-file').click();
+      get('restore-checkpoint').onclick=event=>{
+        event.preventDefault();
+        showList();
+        get('import-inventory').scrollIntoView({block:'center'});
+        importStatus.textContent=writable ? 'Tap Import Backup and select hidden-fortune-recovered-inventory.json from Files. Or use Paste Backup. Review the records before adding.' : 'Storage is unavailable. Your existing data has not been changed.';
+        if(writable) get('import-inventory').focus({preventScroll:true});
+      };
+      get('paste-inventory').onclick=()=>{
+        const panel=get('paste-panel');
+        panel.hidden=!panel.hidden;
+        get('paste-inventory').setAttribute('aria-expanded',String(!panel.hidden));
+        if(!panel.hidden) get('backup-text').focus();
+      };
+      get('review-paste').onclick=()=>{
+        try {
+          const raw=get('backup-text').value;
+          if(raw.length>10*1024*1024) throw Error();
+          reviewImport(parse(raw));
+        } catch { cancelImport(); importStatus.textContent='Could not read pasted JSON. No inventory data was changed.'; }
+      };
       get('import-file').onchange=async event=>{
         const file=event.target.files[0]; event.target.value='';
         if (!file) return;
-        try { if(file.size>10*1024*1024) throw Error(); reviewImport(parse(await file.text())); }
-        catch { importStatus.textContent='Could not read this backup. No inventory data was changed.'; }
+        try {
+          if(file.size>10*1024*1024) throw Error();
+          const raw=typeof file.text==='function' ? await file.text() : await new Promise((resolve,reject)=>{
+            const reader=new FileReader(); reader.onload=()=>resolve(reader.result); reader.onerror=reject; reader.readAsText(file);
+          });
+          reviewImport(parse(raw));
+        }
+        catch { cancelImport(); importStatus.textContent='Could not read this backup. No inventory data was changed.'; }
       };
       get('confirm-import').onclick=()=>{
         const selected=pendingImport.filter(item=>item.box.checked).map(item=>item.row);
         if (!selected.length) { importStatus.textContent='No records selected.';return; }
         if(save([...coins,...selected])){
           reset(); cancelImport(); showList(); render();
+          get('backup-text').value='';
+          get('paste-panel').hidden=true;
+          get('paste-inventory').setAttribute('aria-expanded','false');
           importStatus.textContent=selected.length+' records imported. Previous entries retained.';
           if(location.hash.startsWith('#collection=')) history.replaceState(null,'',location.pathname+location.search+'#collection');
         }
       };
       get('cancel-import').onclick=()=>{cancelImport();importStatus.textContent='Import cancelled. No changes made.';};
       get('export-inventory').onclick=exportBackup;
-      get('view-collection').onclick=()=>{showList();get('tally-summary').scrollIntoView({block:'nearest'});};
+      get('view-collection').onclick=()=>{
+        showList();
+        get('tally-list-panel').focus({preventScroll:true});
+        get('tally-list-panel').scrollIntoView({block:'start'});
+        if(writable && !coins.length) importStatus.textContent='No saved coins here yet. Tap Import Backup to recover your historical collection.';
+      };
       get('tally-cancel').onclick=reset;
       document.addEventListener('review-coin',()=>{
         if(editing!==null) reset();
@@ -503,7 +555,7 @@
         const amount=value.value===''?null:Math.round(value.valueAsNumber*100);
         if(amount!==null&&(!Number.isSafeInteger(amount)||amount<0||amount>10000000000)) return;
         const next=[...coins];
-        next[editing??next.length]=editing===null?[title,amount]:[title,amount,...coins[editing].slice(2)];
+        next[editing??next.length]=editing===null?[title,amount,{recordId:typeof crypto!=='undefined' && typeof crypto.randomUUID==='function' ? crypto.randomUUID() : 'local-'+Date.now()+'-'+Math.random().toString(36).slice(2)}]:[title,amount,...coins[editing].slice(2)];
         if(save(next)){reset();showList();render();get('tally-summary').scrollIntoView({block:'nearest'});}
       };
       try {
@@ -514,6 +566,13 @@
         feedback.textContent='Could not read browser storage. Existing data is protected; export it if available.';
       }
       render();
+      window.addEventListener('storage',event=>{
+        if(event.key!==key && event.key!==null) return;
+        // Never overwrite concurrent changes, including if another tab clears storage.
+        feedback.textContent='Collection storage changed in another tab. Reload before saving or importing.';
+        writable=false;
+        cancelImport(); render();
+      });
       if(writable&&location.hash.startsWith('#collection=')){
         try { reviewImport(parse(decodeURIComponent(location.hash.slice(12)))); }
         catch { importStatus.textContent='The restore link is invalid. No inventory data was changed.'; }
@@ -522,3 +581,4 @@
   </script>
 </body>
 </html>
+
