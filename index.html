@@ -50,7 +50,7 @@
       width: 100%;
       margin: 0.5rem 0 0.75rem;
       padding: 0.5rem;
-      font: inherit;
+      font: 16px Arial, sans-serif;
     }
 
     .scan-preview {
@@ -166,11 +166,15 @@
       <h2 id="analysis-heading">Identify and Value Your Coin</h2>
       <p id="analysis-instructions">Copy the request, open ChatGPT, and attach your coin photos there manually. Photos are not transferred automatically.</p>
       <label for="analysis-request">Coin analysis request</label>
-      <textarea id="analysis-request" rows="4" readonly>Identify the coin in my photos. Compare both sides when available to confirm that they show the same coin. Report the country, denomination, year, mint mark, and likely type or variety. Say which details are legible and how confident you are. Ask for clearer front and back photos if needed. If there is enough evidence, estimate a resale range in USD using recent comparable sold listings and link to the sources. Distinguish sale prices from asking prices. If you cannot verify sales or condition, explain what is missing and avoid guessing a value.</textarea>
+      <textarea id="analysis-request" rows="4" readonly>Identify the coin in my photos. Compare both sides when available to confirm that they show the same coin. Report the country, denomination, year, mint mark, and likely type or variety. Say which details are legible and how confident you are. Ask for clearer front and back photos if needed. If there is enough evidence, estimate a resale range in USD using recent comparable sold listings and link to the sources. Distinguish sale prices from asking prices. If you cannot verify sales or condition, explain what is missing and avoid guessing a value. Return a JSON object with keys "title" (confirmed coin details), "valueUSD" (numeric USD estimate or null if pending), and "note" (confidence and evidence).</textarea>
       <button type="button" class="scan-button" id="copy-request">Copy Request</button>
       <p id="copy-status" role="status"></p>
       <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT</a>
       <p>After identification, enter the confirmed details and estimated value below. Photos are not saved in the inventory.</p>
+      <p><label for="analysis-result">Paste ChatGPT identification JSON to fill the review form</label></p>
+      <textarea id="analysis-result" placeholder='{"title":"…","valueUSD":null,"note":"…"}' spellcheck="false"></textarea>
+      <button type="button" class="scan-button" id="fill-result">Fill Review from JSON</button>
+      <p id="result-status" role="status"></p>
       <button type="button" class="scan-button" id="review-coin">Review &amp; Save Coin</button>
     </section>
     <section class="analysis-options" aria-labelledby="inventory-checkpoint" style="border:1px solid #b99a45;border-radius:12px;padding:1.25rem;margin:1.5rem auto;background:#18242e;">
@@ -187,7 +191,7 @@
       <p>Saved privately in this browser, on this website address. It stays after ordinary reloads, but does not sync across phones, browsers or website addresses. Download a backup before switching devices or clearing browser data.</p>
       <button type="button" class="scan-button" id="view-collection" aria-controls="tally-list-panel" aria-expanded="true">View Collection</button>
       <div id="tally-list-panel" tabindex="-1">
-        <p id="tally-empty">No coins are saved in this browser yet. To recover the 30 historical records, import your private recovered inventory JSON from ChatGPT, or add a coin below.</p>
+        <p id="tally-empty">No coins are saved in this browser yet. Import your latest private recovered inventory JSON from ChatGPT, or add a coin below.</p>
         <ul id="tally-list"></ul>
       </div>
       <button type="button" class="scan-button secondary" id="export-inventory">Download Backup</button>
@@ -202,13 +206,14 @@
       <p id="import-summary" role="status"></p>
       <div id="import-review" hidden>
         <ul id="import-list"></ul>
-        <button type="button" class="scan-button" id="confirm-import">Add Selected Backup Records</button>
+        <button type="button" class="scan-button" id="confirm-import">Apply Selected Backup Records</button>
         <button type="button" class="scan-button secondary" id="cancel-import">Cancel Import</button>
       </div>
       <h3 id="tally-form-heading">Add a Coin</h3>
       <form id="tally-form">
         <p><label>Coin details (year, mint, type, grade)<input id="tally-name" required maxlength="200"></label></p>
         <p><label>Estimated value (USD; leave blank if pending)<input id="tally-value" type="number" inputmode="decimal" min="0" max="100000000" step="0.01"></label></p>
+        <p><label>Identification / valuation notes (optional)<textarea id="tally-note" rows="3"></textarea></label></p>
         <button class="scan-button" id="tally-save">Add Piece</button>
         <button type="button" class="scan-button secondary" id="tally-cancel" hidden>Cancel</button>
       </form>
@@ -253,6 +258,8 @@
       function resetAnalysis() {
         options.hidden = true;
         copyStatus.textContent = '';
+        get('analysis-result').value='';
+        get('result-status').textContent='';
       }
 
       function releasePending(side) {
@@ -346,6 +353,17 @@
         document.dispatchEvent(new Event('review-coin'));
       });
 
+      get('fill-result').addEventListener('click', () => {
+        try {
+          const raw=get('analysis-result').value.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
+          const data=JSON.parse(raw);
+          if (!data || typeof data.title!=='string' || !data.title.trim() || data.title.trim().length>200 ||
+            !(data.valueUSD===null || (typeof data.valueUSD==='number' && Number.isFinite(data.valueUSD) && data.valueUSD>=0 && data.valueUSD<=100000000)) ||
+            (data.note!==undefined && typeof data.note!=='string')) throw Error();
+          get('result-status').textContent='Review the filled fields and save only after checking the details.';
+          document.dispatchEvent(new CustomEvent('review-coin',{detail:data}));
+        } catch { get('result-status').textContent='Invalid identification JSON. Paste the JSON object or enter details manually. No records changed.'; }
+      });
       get('copy-request').addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(request.value);
@@ -365,8 +383,8 @@
       const key = 'hidden-fortune-inventory';
       const money = new Intl.NumberFormat('en-US', {style:'currency',currency:'USD'});
       const form = get('tally-form'), name = get('tally-name'), value = get('tally-value');
-      const feedback = get('tally-status'), importStatus = get('import-summary');
-      let coins = [], editing = null, saved = null, writable = false, pendingImport = [];
+      const feedback = get('tally-status'), importStatus = get('import-summary'), noteField=get('tally-note');
+      let coins = [], editing = null, saved = null, writable = false, pendingImport = [], importBase = null;
       const price = amount => amount === null ? 'Value pending' : money.format(amount / 100);
       const normalize = title => title.trim().replace(/\s+/g, ' ').toLowerCase();
       const format = ([title,amount]) => title + ' · ' + price(amount);
@@ -430,6 +448,7 @@
           edit.disabled = !writable; edit.setAttribute('aria-label','Edit '+title);
           edit.onclick=()=>{
             editing=index; name.value=title; value.value=amount===null?'':(amount/100).toFixed(2);
+            noteField.value=typeof meta?.note==='string'?meta.note:'';
             get('tally-form-heading').textContent='Edit Coin'; get('tally-save').textContent='Save Changes';
             get('tally-cancel').hidden=false; name.focus();
           };
@@ -460,30 +479,51 @@
       }
       function cancelImport() {
         pendingImport=[];
+        importBase=null;
         get('import-review').hidden=true;
         get('import-list').replaceChildren();
       }
       function reviewImport(rows) {
         cancelImport();
-        const ids=new Set(coins.map(row=>row[2]?.recordId).filter(Boolean));
+        importBase=coins;
+        const comparable=row=>JSON.stringify([row[0],row[1],Object.fromEntries(Object.entries(row[2]||{}).filter(([key])=>key!=='previousRecord')),...row.slice(3)]);
+        const ids=new Map();
+        coins.forEach((row,index)=>{
+          const id=row[2]?.recordId;
+          if(id) ids.set(id,ids.has(id)?-1:index);
+        });
         const titles=new Set(coins.map(row=>normalize(row[0])));
         const proposedIds=new Set();
-        let skipped=0;
+        let skipped=0, conflicts=0;
         rows.forEach(row=>{
           const id=row[2]?.recordId;
-          if (id && (ids.has(id) || proposedIds.has(id))) { skipped++; return; }
-          if (id) proposedIds.add(id);
+          if(id && proposedIds.has(id)){skipped++;return;}
+          if(id) proposedIds.add(id);
+          const index=id && ids.has(id)?ids.get(id):null;
+          if(index===-1 || (index!==null && comparable(coins[index])===comparable(row))){skipped++;return;}
           const match=titles.has(normalize(row[0]));
           titles.add(normalize(row[0]));
           const item=document.createElement('li'), label=document.createElement('label'), box=document.createElement('input');
-          box.type='checkbox'; box.checked=!match;
-          label.append(box,document.createTextNode(' '+format(row)+(match?' (matching name already saved; select only if this is a separate piece)':'')));
-          item.append(label); get('import-list').append(item);
-          pendingImport.push({row,box});
+          box.type='checkbox'; box.checked=index===null && !match;
+          if(index!==null){
+            conflicts++;
+            label.append(box,document.createTextNode(' Review update: '+format(row)));
+            const details=document.createElement('small');
+            details.textContent='Current: '+format(coins[index])+' | Backup: '+format(row)+' (same record ID). Select only to apply the backup version; the original will remain in record history.';
+            item.append(label,details);
+          } else {
+            label.append(box,document.createTextNode(' '+format(row)+(match?' (matching name already saved; select only if this is a separate piece)':'')));
+            item.append(label);
+          }
+          if(typeof row[2]?.note==='string'){
+            const details=document.createElement('small');details.textContent=row[2].note;item.append(details);
+          }
+          get('import-list').append(item);
+          pendingImport.push({row,box,index});
         });
-        importStatus.textContent=rows.length+' records found. '+skipped+' matching record IDs skipped. Review entries before adding; current coins will not be replaced.';
+        importStatus.textContent=rows.length+' records found. '+skipped+' duplicate or ambiguous IDs skipped; '+conflicts+' matching IDs have differences. Updates are unchecked by default. Review before applying.';
         get('import-review').hidden=pendingImport.length===0;
-        if (!rows.length) importStatus.textContent='This backup is empty (0 records). Choose your recovered inventory file instead. No data was changed.';
+        if(!rows.length) importStatus.textContent='This backup is empty (0 records). Choose your recovered inventory file instead. No data was changed.';
         get('import-summary').scrollIntoView({block:'nearest'});
       }
       get('import-inventory').onclick=()=>get('import-file').click();
@@ -491,7 +531,7 @@
         event.preventDefault();
         showList();
         get('import-inventory').scrollIntoView({block:'center'});
-        importStatus.textContent=writable ? 'Tap Import Backup and select hidden-fortune-recovered-inventory.json from Files. Or use Paste Backup. Review the records before adding.' : 'Storage is unavailable. Your existing data has not been changed.';
+        importStatus.textContent=writable ? 'Tap Import Backup and select your latest hidden-fortune inventory recovery JSON from Files. Or use Paste Backup. Review the records before adding.' : 'Storage is unavailable. Your existing data has not been changed.';
         if(writable) get('import-inventory').focus({preventScroll:true});
       };
       get('paste-inventory').onclick=()=>{
@@ -520,14 +560,22 @@
         catch { cancelImport(); importStatus.textContent='Could not read this backup. No inventory data was changed.'; }
       };
       get('confirm-import').onclick=()=>{
-        const selected=pendingImport.filter(item=>item.box.checked).map(item=>item.row);
+        if(coins!==importBase){cancelImport();importStatus.textContent='Collection changed since review. Reopen your backup before applying.';return;}
+        const selected=pendingImport.filter(item=>item.box.checked);
         if (!selected.length) { importStatus.textContent='No records selected.';return; }
-        if(save([...coins,...selected])){
+        const next=[...coins];
+        let added=0,updated=0;
+        selected.forEach(({row,index})=>{
+          if(index===null){next.push(row);added++;return;}
+          next[index]=[row[0],row[1],{...row[2],previousRecord:coins[index]},...row.slice(3)];
+          updated++;
+        });
+        if(save(next)){
           reset(); cancelImport(); showList(); render();
           get('backup-text').value='';
           get('paste-panel').hidden=true;
           get('paste-inventory').setAttribute('aria-expanded','false');
-          importStatus.textContent=selected.length+' records imported. Previous entries retained.';
+          importStatus.textContent=added+' records added; '+updated+' selected records updated. Previous versions retained in backup history.';
           if(location.hash.startsWith('#collection=')) history.replaceState(null,'',location.pathname+location.search+'#collection');
         }
       };
@@ -540,11 +588,12 @@
         if(writable && !coins.length) importStatus.textContent='No saved coins here yet. Tap Import Backup to recover your historical collection.';
       };
       get('tally-cancel').onclick=reset;
-      document.addEventListener('review-coin',()=>{
-        if(editing!==null) reset();
+      document.addEventListener('review-coin',event=>{
+        if(editing!==null || event.detail) reset();
         showList();
         get('tally-form-heading').textContent='Review scanned coin';
-        feedback.textContent='Enter the identification and value you confirmed in ChatGPT. Nothing is filled in automatically.';
+        if(event.detail){name.value=event.detail.title.trim();value.value=event.detail.valueUSD===null?'':event.detail.valueUSD.toFixed(2);noteField.value=event.detail.note||'';feedback.textContent='Verify the filled details and estimate before saving.';}
+        else feedback.textContent='Enter the identification and value you confirmed in ChatGPT.';
         name.focus(); form.scrollIntoView({block:'center'});
       });
       form.onsubmit=event=>{
@@ -555,7 +604,11 @@
         const amount=value.value===''?null:Math.round(value.valueAsNumber*100);
         if(amount!==null&&(!Number.isSafeInteger(amount)||amount<0||amount>10000000000)) return;
         const next=[...coins];
-        next[editing??next.length]=editing===null?[title,amount,{recordId:typeof crypto!=='undefined' && typeof crypto.randomUUID==='function' ? crypto.randomUUID() : 'local-'+Date.now()+'-'+Math.random().toString(36).slice(2)}]:[title,amount,...coins[editing].slice(2)];
+        const previous=editing===null?null:coins[editing];
+        const meta=previous?{...previous[2]}:{recordId:typeof crypto!=='undefined' && typeof crypto.randomUUID==='function' ? crypto.randomUUID() : 'local-'+Date.now()+'-'+Math.random().toString(36).slice(2)};
+        if(noteField.value.trim() || previous?.[2]?.note!==undefined) meta.note=noteField.value.trim();
+        if(previous && (title!==previous[0] || amount!==previous[1] || (meta.note||'')!==(previous[2]?.note||''))) meta.previousRecord=previous;
+        next[editing??next.length]=[title,amount,meta,...(previous?previous.slice(3):[])];
         if(save(next)){reset();showList();render();get('tally-summary').scrollIntoView({block:'nearest'});}
       };
       try {
@@ -581,4 +634,5 @@
   </script>
 </body>
 </html>
+
 
